@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+
+<html>
+    <head>
+        <title>MeshCore RP2350 Power Saving | 5panel.dance</title>
+        <link type="text/css" rel="stylesheet" href="/stylesheets/main.css" />
+        <link type="text/css" rel="stylesheet" href="/stylesheets/labels.css" />
+        <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,100..900;1,100..900&family=Source+Code+Pro:ital,wght@0,200..900;1,200..900&display=swap" rel="stylesheet" />
+        <meta property="og:title" content="Page Template" />
+        <meta property="og:type" content="website" />
+        <meta property="og:url" content="http://5panel.dance" />
+        <meta property="og:image" content="https://dj505.github.io/assets/logo.jpg" />
+        <meta property="og:description" content="A short writeup on reducing power consumption on RP2350-based MeshCore nodes." />
+        <meta name="theme-color" content="#61afef" />
+        <meta name="viewport" content="width=device-width, initial-scale=0.5" />
+        <script type="text/javascript" src="/script/incl-html.js"></script>
+        <script src="https://unpkg.com/swup@4"></script>
+        <script src="https://unpkg.com/@swup/preload-plugin@3"></script>
+        <script src="https://unpkg.com/@swup/head-plugin@2"></script>
+        <script>
+            const swup = new Swup({
+                plugins: [
+                    new SwupPreloadPlugin(),
+                    new SwupHeadPlugin({ awaitAssets: true })
+                ],
+            });
+        </script>
+    </head>
+
+    <body>
+        <div class="back-to-top">
+            Quick Index<br/><br/>
+            <a href="#top">Back to Top</a><br/>
+            <a href="#what-needs-to-be-done">What Needs to Be Done</a><br/>
+            <a href="#the-easy-stuff">The Easy Stuff</a><br/>
+            <a href="#the-hard-stuff">The Hard Stuff</a><br/>
+        </div>
+
+        <div class="content transition-fade" id="swup">
+            <a href="https://5panel.dance">
+                <h1 align="center" class="topper-h1 wavy">
+                    <span>5</span>
+                    <span>p</span>
+                    <span>a</span>
+                    <span>n</span>
+                    <span>e</span>
+                    <span>l</span>
+                    <span>.</span>
+                    <span>d</span>
+                    <span>a</span>
+                    <span>n</span>
+                    <span>c</span>
+                    <span>e</span>
+                </h1>
+            </a>
+            <h2 align="center" class="topper-h2 wavy">
+                <span>↙️</span>
+                <span>↖️</span>
+                <span>⏺️</span>
+                <span>↗️</span>
+                <span>↘️</span>
+            </h2>
+
+            <p align="center"><a href="https://github.com/dj505">GitHub</a> • <a href="https://youtube.com/dj505itg">YouTube</a> • <a href="https://bsky.app/profile/5panel.dance">BlueSky</a> • <a href="https://discord.com/invite/ctMByBy">Discord</a> • <a href="https://ko-fi.com/dj505piu">Ko-Fi</a></p>
+
+            <br/>
+
+            <div class="info-alert" id="Alert" incl-html="include/alert-banner.html"></div>
+
+            <div class="info">
+                <h2>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+                    Info
+                </h2>
+                <dl>
+                    <dt>This is a work in progress!</dt>
+                    <dd>I'm no C++ dev, but I'm doing my best. None of this page should be treated as professional! I am but a man with a keyboard and a search engine.</dd>
+                </dl>
+            </div>
+
+            <br/>
+
+            <div id="what-needs-to-be-done">
+                <h2 class="body-header">What Needs to Be Done</h2>
+                <span class="body-text">
+                    <p>
+                        If you've read my blog post about the <a href="meshlet.html" target="_blank">Meshlet</a> node I designed, you're probably aware that it didn't survive even the earliest winter months here in Alberta, Canada.
+                        It got too cold and dark too quickly for the node to be able to keep up, with its dinky solar panel and meager 3000mAh LiPo.
+                    </p>
+                    <p>
+                        I was hoping that flashing the <a href="https://github.com/IoTThinks/EasySkyMesh" target="_blank">EasySkyMesh</a> firmware would be enough to help.
+                        It does a frankly incredible job saving power on ESP32 nodes, enough to make them solar viable. nRF52 nodes also gain a noticeable increase in battery life compared to stock, which is crazy given how efficient they are by default.
+                        Unfortunately, aside from the new LoRa radio duty cycle additions that save power on the radio, it doesn't seem like anything is actually done to save power on the Pico 2/RP2350 platform.
+                    </p>
+                    <p>
+                        With the default EasySkyMesh firmware, I'm reading <strong>~25mA draw</strong> at a <strong>4.2V input</strong> on the board's external power connector.
+                        This connector on the Meshlet specifically goes to the BQ25185 battery charger IC, which needs a minimum of 3.8V input (in my testing, at least) to power on & supply the load.
+                        So, the ~25mA average draw is a reading for the <strong>entire board</strong>, including all of its peripherals.
+                        The majority of this draw is the RP2350; we can get some easy power savings by throttling the core clock and slapping a good ol' __wfi() in there.
+                        However, we can also save additional power by cutting off serial (I2C, etc) and any other peripherals we aren't using. Let's see what happens!
+                    </p>
+                </span>
+            </div>
+
+            <br/>
+
+            <div id="the-easy-stuff">
+                <h2 class="body-header">The Easy Stuff</h2>
+                <span class="body-text">
+                    <p>
+                        I only have a tiny bit of barely usable C++ knowledge, so we're gonna start small.
+                    </p>
+                    <p>
+                        First off, we'll add a few lines of code to the Begin() function in my board's variant. During wake, we don't really need everything the RP2350 has to offer.
+                        Towards the end of the function, we'll downclock the CPU, lower the core voltage, hold the PIO cores in reset, and disable the PIO core clock.
+                    </p>
+                    <p class="codebox">
+void RP2350Board::begin() {
+    ... everything else
+
+    // Slow clock for power savings
+    // 52.8MHz is the slowest base speed that still allows USB to work reliably.
+    // See RP2350-E12 in the chip's datasheet.
+    set_sys_clock_khz(52800, true);
+
+    // Downvolt from 1.10V to 1.00V
+    vreg_set_voltage(VREG_VOLTAGE_1_00);
+
+    // Shut down PIO cores because we don't need 'em
+    pio_set_sm_mask_enabled(pio0, 0x0F, false);
+    pio_set_sm_mask_enabled(pio1, 0x0F, false);
+    pio_set_sm_mask_enabled(pio2, 0x0F, false);
+
+    // Hold PIO cores in reset
+    reset_block(RESETS_RESET_PIO0_BITS |
+                RESETS_RESET_PIO1_BITS |
+                RESETS_RESET_PIO2_BITS);
+
+    const uint32_t pio_clk_mask = CLOCKS_WAKE_EN0_CLK_SYS_PIO0_BITS |
+                                  CLOCKS_WAKE_EN0_CLK_SYS_PIO1_BITS |
+                                  CLOCKS_WAKE_EN0_CLK_SYS_PIO2_BITS;
+
+    // Disable the PIO clocks cuz we don't need 'em either
+    hw_clear_alias(clocks_hw)->sleep_en0 = pio_clk_mask;
+    hw_clear_alias(clocks_hw)->wake_en0 = pio_clk_mask;
+}
+                    </p>
+                    <p>
+                        This brings us down from an average of ~25mA down to roughly ~16mA! That's some impressive savings already.
+                        That said, I also need to implement a new sleep mode routine, to further reduce draw when the CPU is waiting on a LoRa packet. That's going to be the hard stuff.
+                    </p>
+                </span>
+            </div>
+
+            <br/>
+
+            <div id="the-hard-stuff">
+                <h2>The Hard Stuff</h2>
+                <span class="body-text">
+                    <h4 class="body-header">Option 1: powman</h4>
+                    <p>
+                        In my search for power saving optimization, I stumbled across <a href="https://github.com/mamba2410/rp2350-powman-sleep" target="_blank">mamba2410's "powman-sleep"</a> repo, detailing how to achieve sub-500uA sleep mode on th eRP2350.
+                        This sounds incredible! It's proven to work shockingly well, too. There's also this <a href="https://gigazine.net/gsc_news/en/20240906-raspberry-pi-pico-2-power-saving/#gsc.tab=0" target="_blank">Gigazine blog post</a> in which another developer (whose name I can't seem to find, sorry!) was able to also achieve sub-500uA draw.
+                        So, we know this works - however, there are a ton of different ways to implement it. In mamba2410's case, the goal was to preserve the program state and allow a "warm wake" to resume execution, which is what we'd want. In the case of the Gigazine article, the RP2350 would simply cold boot upon wake, effectively resetting it. We don't want this.
+                    </p>
+                    <p>
+                        The biggest problem with both of these, at least for me, is that I don't understand the fundamentals well enough to have any idea how to effectively implement them on someone else's firmware, lmao.
+                        Believe me, I gave it an honest shot - and I did achieve sleep mode down to 3mA! Which isn't amazing compared to sub-500uA, but I would attribute that to other components of the Meshlet also drawing power on top of the RP2350.
+                        And, crucially, I also could not get it to reawaken from sleep mode. Ever. Womp womp. A repeater that can't repeat packets isn't much good. So, I've Unfortunately had to abandon powman for the time being.
+                    </p>
+                    <h4 class="body-header">Option 2: the easier way</h4>
+                    <p>
+                        Instead of trying to stick with powman, I'm taking the easier version of the "hard stuff" route. The goal here is simple: <strong>cut down on & disable as many features as possible</strong> that aren't being used during sleep, by brute force. In total, this includes:
+                        <ul>
+                            <li>Disabling I2C clocks</li>
+                            <li>Disabling SPI peripherals & SPI clocks</li>
+                            <li>Downclocking to 18MHz (the lowest I felt comfortable going before risking stability problems)</li>
+                            <li>Undervolting the core voltage to 0.9V</li>
+                        </ul>
+                        There's probably much, much more I could cut down on, but this is the most I was able to figure out how to do reliably with my limited knowledge.
+                        All said and done, this brings consumption down to <strong>~10mA</strong> during sleep! That's a power draw decrease of roughly <strong>60%</strong>! Here's the sleep mode code I slapped together, for reference:
+                    </p>
+                    <p class="codebox">
+void MeshletBoard::sleep(uint32_t secs) {
+    // Calculate time to sleep
+    uint64_t target_us = time_us_64() + ((uint64_t)secs * 1000000ULL);
+
+    // Disable the I2C0 and I2C1 system clocks
+    hw_clear_bits(&clocks_hw->sleep_en0,
+        CLOCKS_SLEEP_EN0_CLK_SYS_I2C0_BITS |
+        CLOCKS_SLEEP_EN0_CLK_SYS_I2C1_BITS
+    );
+
+    // Disable the SPI0 and SPI1 peripheral & system clocks
+    hw_clear_bits(&clocks_hw->sleep_en1, CLOCKS_SLEEP_EN1_CLK_PERI_SPI0_BITS |
+                                         CLOCKS_SLEEP_EN1_CLK_SYS_SPI0_BITS  |
+                                         CLOCKS_SLEEP_EN1_CLK_PERI_SPI1_BITS |
+                                         CLOCKS_SLEEP_EN1_CLK_SYS_SPI1_BITS
+    );
+
+    // Decrease clock speed to 18MHz
+    set_sys_clock_khz(18000, true);
+
+    // Crank down core voltage to 0.9V
+    vreg_set_voltage(VREG_VOLTAGE_0_90);
+
+    while (time_us_64() < target_us) {
+        // Disable the CPU clock until it gets an interrupt
+        __wfi();
+
+        // Break if a LoRa packet arrives
+        if (digitalRead(P_LORA_DIO_1) == HIGH) {
+            break;
+        }
+    }
+
+    // Restore core voltage to 1.00V upon wake
+    vreg_set_voltage(VREG_VOLTAGE_1_00);
+
+    // Bring clock speed back up to 52.8MHz upon wake
+    set_sys_clock_khz(52800, true);
+}
+                    </p>
+                    <p>
+                        Now, the question that remains is, is this the best way to do all this? Almost definitely not. Pretty much all of it was cobbled together from forums posts & other projects.
+                        It doesn't seem like the amount of power I'm saving is exceptionally stable, either; while it consistently reaches a low of ~10mA, it also sometimes sits at 12-13mA, for reasons I'm unsure of.
+                        I sincerely doubt AI could help me here, either. Even if it could, I don't like using it, nor do I have any desire to. So for the time being, I'm very happy with my ~14mA savings, and I think it'll be enough to get my node through the Albertan winter!
+                    </p>
+                    <p>
+                        At the very least, I hope this can be a decent starting point for any other madman that's decided to build their platform off the Raspberry Pi Pico/RP2350 platform, instead of using an nRF52 or ESP32 like a normal person.
+                        I love this chip, I love how cheap it is, and I love what it's capable of - most importantly, I already know how to design hardware around it! It's not leaving my arsenal any time soon.
+                        Thank you for reading :)
+                    </p>
+                </span>
+            </div>
+        </div>
+
+        <footer>
+            <div id="footer" incl-html="/include/footer.html"></div>
+        </footer>
+
+        <script>
+            includeHTML();
+        </script>
+    </body>
+
+</html>
