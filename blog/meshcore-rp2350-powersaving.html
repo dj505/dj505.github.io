@@ -115,34 +115,34 @@
                         Towards the end of the function, we'll downclock the CPU, lower the core voltage, hold the PIO cores in reset, and disable the PIO core clock.
                     </p>
                     <p class="codebox">
-void RP2350Board::begin() {<br/>
-    ... everything else<br/>
-<br/>
-    // Slow clock for power savings<br/>
-    // 52.8MHz is the slowest base speed that still allows USB to work reliably.<br/>
-    // See RP2350-E12 in the chip's datasheet.<br/>
-    set_sys_clock_khz(52800, true);<br/>
-<br/>
-    // Downvolt from 1.10V to 1.00V<br/>
-    vreg_set_voltage(VREG_VOLTAGE_1_00);<br/>
-<br/>
-    // Shut down PIO cores because we don't need 'em<br/>
-    pio_set_sm_mask_enabled(pio0, 0x0F, false);<br/>
-    pio_set_sm_mask_enabled(pio1, 0x0F, false);<br/>
-    pio_set_sm_mask_enabled(pio2, 0x0F, false);<br/>
-<br/>
-    // Hold PIO cores in reset<br/>
-    reset_block(RESETS_RESET_PIO0_BITS |<br/>
-                RESETS_RESET_PIO1_BITS |<br/>
-                RESETS_RESET_PIO2_BITS);<br/>
-<br/>
-    const uint32_t pio_clk_mask = CLOCKS_WAKE_EN0_CLK_SYS_PIO0_BITS |<br/>
-                                  CLOCKS_WAKE_EN0_CLK_SYS_PIO1_BITS |<br/>
-                                  CLOCKS_WAKE_EN0_CLK_SYS_PIO2_BITS;<br/>
-<br/>
-    // Disable the PIO clocks cuz we don't need 'em either<br/>
-    hw_clear_alias(clocks_hw)->sleep_en0 = pio_clk_mask;<br/>
-    hw_clear_alias(clocks_hw)->wake_en0 = pio_clk_mask;<br/>
+void RP2350Board::begin() {
+    ... everything else
+
+    // Slow clock for power savings
+    // 52.8MHz is the slowest base speed that still allows USB to work reliably.
+    // See RP2350-E12 in the chip's datasheet.
+    set_sys_clock_khz(52800, true);
+
+    // Downvolt from 1.10V to 1.00V
+    vreg_set_voltage(VREG_VOLTAGE_1_00);
+
+    // Shut down PIO cores because we don't need 'em
+    pio_set_sm_mask_enabled(pio0, 0x0F, false);
+    pio_set_sm_mask_enabled(pio1, 0x0F, false);
+    pio_set_sm_mask_enabled(pio2, 0x0F, false);
+
+    // Hold PIO cores in reset
+    reset_block(RESETS_RESET_PIO0_BITS |
+                RESETS_RESET_PIO1_BITS |
+                RESETS_RESET_PIO2_BITS);
+
+    const uint32_t pio_clk_mask = CLOCKS_WAKE_EN0_CLK_SYS_PIO0_BITS |
+                                  CLOCKS_WAKE_EN0_CLK_SYS_PIO1_BITS |
+                                  CLOCKS_WAKE_EN0_CLK_SYS_PIO2_BITS;
+
+    // Disable the PIO clocks cuz we don't need 'em either
+    hw_clear_alias(clocks_hw)->sleep_en0 = pio_clk_mask;
+    hw_clear_alias(clocks_hw)->wake_en0 = pio_clk_mask;
 }
                     </p>
                     <p>
@@ -181,44 +181,44 @@ void RP2350Board::begin() {<br/>
                         All said and done, this brings consumption down to <strong>~10mA</strong> during sleep! That's a power draw decrease of roughly <strong>60%</strong>! Here's the sleep mode code I slapped together, for reference:
                     </p>
                     <p class="codebox">
-void MeshletBoard::sleep(uint32_t secs) {<br/>
-    // Calculate time to sleep<br/>
-    uint64_t target_us = time_us_64() + ((uint64_t)secs * 1000000ULL);<br/>
-<br/>
-    // Disable the I2C0 and I2C1 system clocks<br/>
-    hw_clear_bits(&clocks_hw->sleep_en0,<br/>
-        CLOCKS_SLEEP_EN0_CLK_SYS_I2C0_BITS |<br/>
-        CLOCKS_SLEEP_EN0_CLK_SYS_I2C1_BITS<br/>
-    );<br/>
-<br/>
-    // Disable the SPI0 and SPI1 peripheral & system clocks<br/>
-    hw_clear_bits(&clocks_hw->sleep_en1, CLOCKS_SLEEP_EN1_CLK_PERI_SPI0_BITS |<br/>
-                                         CLOCKS_SLEEP_EN1_CLK_SYS_SPI0_BITS  |<br/>
-                                         CLOCKS_SLEEP_EN1_CLK_PERI_SPI1_BITS |<br/>
-                                         CLOCKS_SLEEP_EN1_CLK_SYS_SPI1_BITS<br/>
-    );<br/>
-<br/>
-    // Decrease clock speed to 18MHz<br/>
-    set_sys_clock_khz(18000, true);<br/>
-<br/>
-    // Crank down core voltage to 0.9V<br/>
-    vreg_set_voltage(VREG_VOLTAGE_0_90);<br/>
-<br/>
-    while (time_us_64() < target_us) {<br/>
-        // Disable the CPU clock until it gets an interrupt<br/>
-        __wfi();<br/>
-<br/>
-        // Break if a LoRa packet arrives<br/>
-        if (digitalRead(P_LORA_DIO_1) == HIGH) {<br/>
-            break;<br/>
-        }<br/>
-    }<br/>
-<br/>
-    // Restore core voltage to 1.00V upon wake<br/>
-    vreg_set_voltage(VREG_VOLTAGE_1_00);<br/>
-<br/>
-    // Bring clock speed back up to 52.8MHz upon wake<br/>
-    set_sys_clock_khz(52800, true);<br/>
+void MeshletBoard::sleep(uint32_t secs) {
+    // Calculate time to sleep
+    uint64_t target_us = time_us_64() + ((uint64_t)secs * 1000000ULL);
+
+    // Disable the I2C0 and I2C1 system clocks
+    hw_clear_bits(&clocks_hw->sleep_en0,
+        CLOCKS_SLEEP_EN0_CLK_SYS_I2C0_BITS |
+        CLOCKS_SLEEP_EN0_CLK_SYS_I2C1_BITS
+    );
+
+    // Disable the SPI0 and SPI1 peripheral & system clocks
+    hw_clear_bits(&clocks_hw->sleep_en1, CLOCKS_SLEEP_EN1_CLK_PERI_SPI0_BITS |
+                                         CLOCKS_SLEEP_EN1_CLK_SYS_SPI0_BITS  |
+                                         CLOCKS_SLEEP_EN1_CLK_PERI_SPI1_BITS |
+                                         CLOCKS_SLEEP_EN1_CLK_SYS_SPI1_BITS
+    );
+
+    // Decrease clock speed to 18MHz
+    set_sys_clock_khz(18000, true);
+
+    // Crank down core voltage to 0.9V
+    vreg_set_voltage(VREG_VOLTAGE_0_90);
+
+    while (time_us_64() < target_us) {
+        // Disable the CPU clock until it gets an interrupt
+        __wfi();
+
+        // Break if a LoRa packet arrives
+        if (digitalRead(P_LORA_DIO_1) == HIGH) {
+            break;
+        }
+    }
+
+    // Restore core voltage to 1.00V upon wake
+    vreg_set_voltage(VREG_VOLTAGE_1_00);
+
+    // Bring clock speed back up to 52.8MHz upon wake
+    set_sys_clock_khz(52800, true);
 }
                     </p>
                     <p>
